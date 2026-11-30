@@ -54,6 +54,18 @@ fs.mkdirSync("test-results", { recursive: true });
     await page.locator('#day-plan-goal').fill('A deliberate new goal');
     await page.locator('#day-plan-goal').press('Enter');
     await waitFor(() => !busy && document.querySelector('#day-plan-goal').value === '');
+    await page.locator('#day-plan-source-older').click();
+    await waitFor(()=>document.querySelector('#day-plan-previous').textContent.includes('Older open goal'));
+    await page.locator('#day-plan-source-newer').click();
+    await waitFor(()=>document.querySelector('#day-plan-previous').textContent.includes('Finish the proposal'));
+    await page.locator('#day-plan-source-all').click();
+    await waitFor(()=>state.day_plan.source_mode==='all');
+    assert(!(await page.locator('#day-plan-previous').textContent()).includes('Review yesterday notes'));
+    await page.screenshot({path:'test-results/day-planning-all-open.png'});
+    await page.getByRole('button',{name:'Archive Older open goal',exact:true}).click();
+    await waitFor(()=>!busy&&!document.querySelector('#day-plan-previous').textContent.includes('Older open goal'));
+    await page.locator('#day-plan-source-day').click();
+    await waitFor(()=>state.day_plan.source_mode==='day');
     await page.locator('#day-plan-previous button').first().click();
     await waitFor(() => !busy && document.querySelectorAll('#day-plan-goals button').length === 2);
     await page.screenshot({path: 'test-results/day-planning-1280.png'});
@@ -759,7 +771,10 @@ fs.mkdirSync("test-results", { recursive: true });
       assert.equal(await page.locator('#timer-tasks .pill-remove').count(), 0);
       // Reload intentionally reopens the outstanding daily-review reminder.
       await page.waitForSelector('#period-review-dialog[open]');
-      await page.locator('#period-review-skip').click();
+      for (let i=0;i<8 && await page.locator('#period-review-dialog[open]').count();i++) {
+        await page.locator('#period-review-skip').click();
+        await page.waitForTimeout(150);
+      }
       await page.waitForSelector('#period-review-dialog[open]', {state:'hidden'});
       await page.screenshot({path:'test-results/live-task-pills.png'});
       const originalEnd = await page.evaluate(() => state.active.end);

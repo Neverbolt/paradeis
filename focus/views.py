@@ -257,15 +257,30 @@ def state(request, data, prefs, now, active):
     tasks += list(Task.objects.filter(user=request.user, archived=False, done=True,
                                      goal_date__isnull=True, completed_on__isnull=True)
                   .values("id", "title", "done", "position", "completed_on", "carried_from_id"))
-    previous_day = today - timedelta(days=1)
+    past_tasks = Task.objects.filter(user=request.user, goal_date__lt=today, archived=False)
+    source_dates = list(past_tasks.order_by("goal_date").values_list("goal_date", flat=True).distinct())
+    previous_day = reviews.previous_active_day(request.user, today) or (source_dates[-1] if source_dates else today - timedelta(days=1))
+    if request.GET.get("task_day"):
+        previous_day = parse_day(request.GET["task_day"])
+        if previous_day >= today:
+            raise ValueError("Choose a previous day for task history.")
+    all_open = request.GET.get("task_mode") == "all"
+    if all_open:
+        # A carried task's latest copy owns its open state, including after cleanup.
+        superseded = Task.objects.filter(user=request.user, carried_from__isnull=False).values("carried_from_id")
+        source_tasks = Task.objects.filter(user=request.user, archived=False, done=False).filter(
+            Q(goal_date__lte=today) | Q(goal_date__isnull=True)).exclude(pk__in=superseded).order_by("-goal_date", "position", "id")
+    else:
+        source_tasks = past_tasks.filter(goal_date=previous_day).order_by("done", "position", "id")
     today_plan = DayPlan.objects.filter(user=request.user, date=today).first()
     day_plan = {"date": today.isoformat(),
                 "goal": today_plan.goal if today_plan else "",
                 "ready": today_plan is not None,
                 "previous_date": previous_day.isoformat(),
-                "previous_tasks": list(Task.objects.filter(user=request.user, goal_date=previous_day,
-                                                            archived=False).order_by("done", "position", "id")
-                                       .values("id", "title", "done"))}
+                "source_mode": "all" if all_open else "day",
+                "older_date": next((day.isoformat() for day in reversed(source_dates) if day < previous_day), None),
+                "newer_date": next((day.isoformat() for day in source_dates if day > previous_day), None),
+                "previous_tasks": list(source_tasks.values("id", "title", "done", "goal_date"))}
     live_block = None
     for block in Block.objects.filter(user=request.user, date=calendar_day(prefs, now), deleted=False).exclude(kind="work"):
         start, end = block_bounds(block, prefs)
@@ -470,8 +485,8 @@ def day_plan_save(request, data, prefs, now, active):
 @api(["POST"])
 def task_carry(request, data, prefs, now, active):
     day = check_goal_day(data, prefs, now)
-    source = Task.objects.get(user=request.user, id=integer(data, "task_id", 1, 2**53 - 1),
-                              goal_date=day - timedelta(days=1), archived=False)
+    source = Task.objects.filter(Q(goal_date__lt=day) | Q(goal_date__isnull=True)).get(
+        user=request.user, id=integer(data, "task_id", 1, 2**53 - 1), archived=False)
     existing = Task.objects.filter(user=request.user, goal_date=day, carried_from=source).first()
     if existing and not existing.archived:
         return JsonResponse({"id": existing.id})

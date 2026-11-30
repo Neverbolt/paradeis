@@ -120,15 +120,49 @@ class DayPlanningTests(TestCase):
         self.assertFalse(DayPlan.objects.exists())
         self.assertEqual(Task.objects.filter(user=self.user).count(), 2)
 
-    def test_cannot_carry_foreign_archived_current_or_older_goals(self):
+    def test_cannot_carry_foreign_archived_current_or_future_goals(self):
         for extra in [dict(user=self.other), dict(archived=True), dict(goal_date=NOW.date()),
-                      dict(goal_date=date(2026, 10, 4))]:
+                      dict(goal_date=NOW.date()+timedelta(days=1))]:
             values = dict(user=self.user, title="Other", goal_date=date(2026, 10, 6))
             values.update(extra)
             task = Task.objects.create(**values)
             self.assertEqual(self.carry(task).status_code, 404)
         self.client.force_login(self.other)
         self.assertNotIn(self.previous.id, [t["id"] for t in self.client.get("/api/state/").json()["day_plan"]["previous_tasks"]])
+
+    def test_previous_tasks_skip_unvisited_reserved_days(self):
+        from .models import Block, Note
+        thursday = date(2026, 10, 1)
+        self.previous.goal_date = thursday
+        self.previous.save()
+        Note.objects.create(user=self.user, period="day", date=thursday, text="Worked on proposal")
+        for kind in ["meeting", "break"]:
+            Block.objects.create(user=self.user, date=date(2026,10,2), start=time(10), end=time(11), kind=kind, title=kind)
+        with patch("focus.views.timezone.now", return_value=NOW-timedelta(days=2)):
+            plan=self.client.get('/api/state/').json()['day_plan']
+        self.assertEqual(plan['previous_date'],thursday.isoformat())
+        self.assertEqual([t['id'] for t in plan['previous_tasks']],[self.previous.id])
+
+    def test_browse_and_carry_older_days(self):
+        older=Task.objects.create(user=self.user,title="Older",goal_date=NOW.date()-timedelta(days=5))
+        plan=self.client.get(f'/api/state/?task_day={older.goal_date}').json()['day_plan']
+        self.assertEqual([t['id'] for t in plan['previous_tasks']],[older.id])
+        self.assertEqual(plan['newer_date'],self.previous.goal_date.isoformat())
+        self.assertIsNone(plan['older_date'])
+        self.assertEqual(self.carry(older).status_code,201)
+        self.assertEqual(self.client.get(f'/api/state/?task_day={NOW.date()}').status_code,400)
+
+    def test_all_open_uses_latest_copies_and_cleanup_does_not_resurrect_ancestors(self):
+        older=Task.objects.create(user=self.user,title="Older",goal_date=NOW.date()-timedelta(days=5))
+        child=Task.objects.create(user=self.user,title="Older copy",goal_date=self.previous.goal_date,carried_from=older)
+        completed=Task.objects.create(user=self.user,title="Finished copy",goal_date=NOW.date(),carried_from=self.previous,done=True,completed_on=NOW.date())
+        foreign=Task.objects.create(user=self.other,title="Private",goal_date=self.previous.goal_date)
+        plan=self.client.get('/api/state/?task_mode=all').json()['day_plan']
+        self.assertEqual([t['id'] for t in plan['previous_tasks']],[child.id])
+        self.assertEqual(self.post(f'/api/tasks/{child.id}/',{'action':'archive'}).status_code,200)
+        self.assertEqual(self.client.get('/api/state/?task_mode=all').json()['day_plan']['previous_tasks'],[])
+        self.assertFalse(Task.objects.get(pk=child.id).done)
+        self.assertEqual(self.post(f'/api/tasks/{foreign.id}/',{'action':'archive'}).status_code,404)
 
     def test_day_setup_follows_configured_reset_not_midnight(self):
         from datetime import datetime, timezone

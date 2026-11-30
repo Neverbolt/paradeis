@@ -1,4 +1,5 @@
 "use strict";
+let dayPlanSourceDate = "", dayPlanSourceMode = "day";
 const $ = (id) => document.getElementById(id);
 let state,
   selectedDay = null,
@@ -195,10 +196,20 @@ function openDialog(dialog) {
 async function refresh() {
   const version = ++requestVersion,
     previous = state?.active;
-  const data = await api(`state/${selectedDay ? `?date=${selectedDay}` : ""}`);
+  const query = new URLSearchParams();
+  if (selectedDay) query.set("date", selectedDay);
+  if (dayPlanSourceDate) query.set("task_day", dayPlanSourceDate);
+  query.set("task_mode", dayPlanSourceMode);
+  const data = await api(`state/?${query}`);
   if (version !== requestVersion) return;
+  if (state && data.today !== state.today && (dayPlanSourceDate || dayPlanSourceMode !== "day")) {
+    dayPlanSourceDate = ""; dayPlanSourceMode = "day";
+    await refresh();
+    return;
+  }
   if (state && selectedDay === state.today && data.today !== state.today) {
     selectedDay = data.today;
+    dayPlanSourceDate = ""; dayPlanSourceMode = "day";
     await refresh();
     if (overviewVisible) await loadCalendar({ preserve: true });
     return;
@@ -251,10 +262,18 @@ function renderDayPlan() {
   }
   $("day-plan-focus").value = dailyGoalDrafts.get(plan.date) ?? plan.goal ?? "";
   $("day-plan-date").textContent = dateLabel(plan.date, {weekday: "short", month: "short", day: "numeric"});
-  $("day-plan-previous-date").textContent = dateLabel(plan.previous_date, {month: "short", day: "numeric"});
+  const allOpen = plan.source_mode === "all";
+  $("day-plan-source-day").setAttribute("aria-pressed", String(!allOpen));
+  $("day-plan-source-all").setAttribute("aria-pressed", String(allOpen));
+  $("day-plan-source-nav").hidden = allOpen;
+  $("day-plan-previous-date").textContent = dateLabel(plan.previous_date, {weekday:"short", month: "short", day: "numeric", year:"numeric"});
+  $("day-plan-source-older").dataset.unavailable = String(!plan.older_date);
+  $("day-plan-source-older").disabled = busy || !plan.older_date;
+  $("day-plan-source-newer").dataset.unavailable = String(!plan.newer_date);
+  $("day-plan-source-newer").disabled = busy || !plan.newer_date;
   $("day-plan-start").textContent = plan.ready ? "Done" : "Start day";
   const goals = state.tasks.filter(t => !t.done);
-  const signature = JSON.stringify([plan.previous_tasks, goals]);
+  const signature = JSON.stringify([plan.previous_tasks, goals, plan.source_mode]);
   if (signature !== dayPlanSignature) {
     dayPlanSignature = signature;
     $("day-plan-count").textContent = goals.length;
@@ -273,24 +292,34 @@ function renderDayPlan() {
     for (const goal of plan.previous_tasks) {
       const row = el("div", "day-plan-row");
       const label = el("span", `goal-label${goal.done ? " goal-done" : ""}`, goal.title);
-      label.append(el("small", "", goal.done ? "Completed" : "Unfinished"));
-      const added = state.tasks.some(t => t.carried_from_id === goal.id);
+      label.append(el("small", "", allOpen ? (goal.goal_date ? dateLabel(goal.goal_date,{month:"short",day:"numeric",year:"numeric"}) : "Undated") : goal.done ? "Completed" : "Unfinished"));
+      const added = goal.goal_date === plan.date || state.tasks.some(t => t.carried_from_id === goal.id);
       const carry = button(added ? "Added ✓" : "Bring over", "secondary small", () =>
         mutate("tasks/carry/", {task_id: goal.id, date: plan.date}, dialog, false),
         `${added ? "Added" : "Bring into today:"} ${goal.title}`);
       carry.disabled = added || busy;
       carry.dataset.added = String(added);
       row.append(label, carry);
+      if (allOpen) row.append(button("×", "icon-button muted", () =>
+        mutate(`tasks/${goal.id}/`, {action:"archive"}, dialog, false), `Archive ${goal.title}`));
       previous.append(row);
     }
     if (!plan.previous_tasks.length)
-      previous.append(el("p", "small muted day-plan-empty", "No goals from yesterday."));
+      previous.append(el("p", "small muted day-plan-empty", allOpen ? "No open tasks to bring over." : "No tasks on this day."));
   }
   if (!dialog.open && !document.querySelector("dialog[open]")) {
     openDialog(dialog);
     $("day-plan-goal").focus();
   }
 }
+async function changeTaskSource(mode, day=dayPlanSourceDate) {
+  dayPlanSourceMode=mode; dayPlanSourceDate=day || "";
+  try { await refresh(); } catch(error) { showError(error,$("day-plan-dialog")); }
+}
+$("day-plan-source-day").onclick=()=>changeTaskSource("day");
+$("day-plan-source-all").onclick=()=>changeTaskSource("all");
+$("day-plan-source-older").onclick=()=>changeTaskSource("day",state.day_plan.older_date);
+$("day-plan-source-newer").onclick=()=>changeTaskSource("day",state.day_plan.newer_date);
 $("day-plan-dialog").addEventListener("cancel", e => {
   if (!state?.day_plan?.ready) e.preventDefault();
 });
@@ -1179,7 +1208,7 @@ function tick() {
   }
   $("day-plan-start").disabled = busy;
   for (const control of $("day-plan-dialog").querySelectorAll("button:not(#day-plan-start)"))
-    control.disabled = busy || control.dataset.added === "true";
+    control.disabled = busy || control.dataset.added === "true" || control.dataset.unavailable === "true";
   const automaticBreak = waitingBreak && state.preferences.auto_break;
   if (!busy && !autoStarting && now() >= autoRetryAt && (automaticBreak || state.can_auto_start)) {
     autoStarting = true;
