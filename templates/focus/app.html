@@ -54,7 +54,8 @@
     <form id="day-plan-goal-form" class="add-task"><label class="sr-only" for="day-plan-goal">New goal for today</label><input id="day-plan-goal" placeholder="Add a goal for today" maxlength="200" required autocomplete="off"><button type="submit" aria-label="Add goal">＋</button></form>
   </section>
   <section class="day-plan-section day-plan-previous" aria-labelledby="day-plan-previous-title">
-    <div class="section-heading"><h3 id="day-plan-previous-title">Yesterday's goals</h3><span id="day-plan-previous-date" class="small muted"></span></div>
+    <div class="section-heading"><h3 id="day-plan-previous-title">Bring forward</h3><div class="day-plan-source-toggle"><button id="day-plan-source-day" type="button" class="quiet small" aria-pressed="true">By day</button><button id="day-plan-source-all" type="button" class="quiet small" aria-pressed="false">All open</button></div></div>
+    <div id="day-plan-source-nav" class="day-plan-source-nav"><button id="day-plan-source-older" type="button" class="icon-button" aria-label="Earlier tasks">‹</button><span id="day-plan-previous-date" class="small muted"></span><button id="day-plan-source-newer" type="button" class="icon-button" aria-label="Later tasks">›</button></div>
     <div id="day-plan-previous" class="day-plan-list"></div>
   </section>
   <p class="dialog-error" role="alert" hidden></p>

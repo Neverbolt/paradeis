@@ -1398,3 +1398,7 @@ dialog::backdrop {
 .pill-remove:hover {color:var(--ink); background:#ffffff90;}
 .allocation-chip {border-radius:8px; padding:3px 6px; max-width:100%; overflow-wrap:anywhere;}
 .allocation-chips {margin-top:0; gap:5px;}
+
+.day-plan-source-toggle {display:flex; gap:4px;}
+.day-plan-source-toggle [aria-pressed="true"] {background:var(--line);}
+.day-plan-source-nav {display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;}

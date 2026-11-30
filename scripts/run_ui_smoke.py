@@ -41,6 +41,7 @@ def main():
         fixture_preferences = (
             f"; from focus.models import Preferences, Task; prefs = Preferences.objects.create(user=user, timezone={fixture_timezone!r}, daily_review_enabled=False)"
             "; from focus.services import local_day; from datetime import timedelta; previous = local_day(prefs) - timedelta(days=1)"
+            "; Task.objects.create(user=user, title='Older open goal', goal_date=previous-timedelta(days=4))"
             "; Task.objects.create(user=user, title='Finish the proposal', goal_date=previous)"
             "; Task.objects.create(user=user, title='Review yesterday notes', goal_date=previous, done=True, completed_on=previous, position=1)"
         )
